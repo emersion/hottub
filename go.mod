@@ -7,7 +7,7 @@ require (
 	github.com/bradleyfalzon/ghinstallation/v2 v2.19.0
 	github.com/emersion/go-oauth2 v0.0.0-20250228145955-eaead4148315
 	github.com/go-chi/chi/v5 v5.5.0
-	github.com/google/go-github/v56 v56.0.0
+	github.com/google/go-github/v93 v93.0.0
 	go.etcd.io/bbolt v1.5.1
 	gopkg.in/yaml.v3 v3.0.1
 )

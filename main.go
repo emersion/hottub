@@ -25,7 +25,7 @@ import (
 	"github.com/emersion/go-oauth2"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/google/go-github/v56/github"
+	"github.com/google/go-github/v93/github"
 	"gopkg.in/yaml.v3"
 
 	"github.com/emersion/hottub/buildssrht"
@@ -85,7 +85,11 @@ func main() {
 	atr := createAppsTransport(appID, privateKeyFilename)
 	db := createDB(dbFilename)
 
-	agh := github.NewClient(&http.Client{Transport: atr})
+	agh, err := github.NewClient(github.WithTransport(atr))
+	if err != nil {
+		log.Fatalf("failed to create GitHub client: %v", err)
+	}
+
 	app, _, err := agh.Apps.Get(context.Background(), "")
 	if err != nil {
 		log.Fatalf("failed to fetch app: %v", err)
@@ -663,7 +667,7 @@ func updateRepoStatus(ctx *checkSuiteContext, repoStatus *github.RepoStatus, sta
 		State:       &state,
 		Description: &description,
 	}
-	_, _, err := ctx.gh.Repositories.CreateStatus(ctx, ctx.baseRepo.Owner.GetLogin(), ctx.baseRepo.GetName(), ctx.headSHA, repoStatus)
+	_, _, err := ctx.gh.Repositories.CreateStatus(ctx, ctx.baseRepo.Owner.GetLogin(), ctx.baseRepo.GetName(), ctx.headSHA, *repoStatus)
 	return err
 }
 

@@ -1,12 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
 
 	"github.com/bradleyfalzon/ghinstallation/v2"
-	"github.com/google/go-github/v56/github"
+	"github.com/google/go-github/v93/github"
 )
 
 func createAppsTransport(appIDStr, privateKeyFilename string) *ghinstallation.AppsTransport {
@@ -23,5 +24,9 @@ func createAppsTransport(appIDStr, privateKeyFilename string) *ghinstallation.Ap
 
 func newInstallationClient(atr *ghinstallation.AppsTransport, installation *github.Installation) *github.Client {
 	itr := ghinstallation.NewFromAppsTransport(atr, *installation.ID)
-	return github.NewClient(&http.Client{Transport: itr})
+	client, err := github.NewClient(github.WithTransport(itr))
+	if err != nil {
+		panic(fmt.Errorf("failed to created GitHub client: %v", err))
+	}
+	return client
 }
