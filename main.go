@@ -22,6 +22,9 @@ import (
 	"time"
 
 	"git.sr.ht/~emersion/gqlclient"
+	"github.com/bsm/openmetrics"
+	"github.com/bsm/openmetrics/omhttp"
+	"github.com/bsm/openmetrics/omruntime"
 	"github.com/emersion/go-oauth2"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -50,8 +53,9 @@ var (
 )
 
 func main() {
-	var addr, dbFilename, appID, privateKeyFilename, webhookSecret, buildssrhtEndpoint, metasrhtEndpoint, srhtClientID, srhtClientSecret string
+	var addr, metricsAddr, dbFilename, appID, privateKeyFilename, webhookSecret, buildssrhtEndpoint, metasrhtEndpoint, srhtClientID, srhtClientSecret string
 	flag.StringVar(&addr, "listen", ":3333", "listening address")
+	flag.StringVar(&metricsAddr, "listen-metrics", "", "OpenMetrics listening address")
 	flag.StringVar(&dbFilename, "db", "hottub.db", "database path")
 	flag.StringVar(&appID, "gh-app-id", "", "GitHub app ID")
 	flag.StringVar(&privateKeyFilename, "gh-private-key", "", "GitHub app private key path")
@@ -107,6 +111,17 @@ func main() {
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(60 * time.Second))
+
+	metrics, middleware := setupMetrics(metricsAddr)
+	r.Use(middleware)
+
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+			ctx = context.WithValue(ctx, metricsKey, metrics)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	})
 
 	r.Handle("/static/*", http.StripPrefix("/static/", http.FileServer(http.Dir(StaticDir))))
 
@@ -456,10 +471,13 @@ func startCheckSuite(ctx *checkSuiteContext) (err error) {
 		}
 	}
 
+	metricsFromContext(ctx).checkSuites.Add(1)
 	return nil
 }
 
 func startJob(ctx *checkSuiteContext, filename string) error {
+	metrics := metricsFromContext(ctx)
+
 	basename := path.Base(filename)
 	name := strings.TrimSuffix(basename, path.Ext(basename))
 	if filename == ".build.yml" {
@@ -580,6 +598,9 @@ func startJob(ctx *checkSuiteContext, filename string) error {
 	go func() {
 		defer monitorWaitGroup.Done()
 
+		metrics.jobsMonitored.Add(1)
+		defer metrics.jobsMonitored.Add(-1)
+
 		childCtx := *ctx
 		childCtx.Context = monitorContext
 
@@ -595,6 +616,7 @@ func startJob(ctx *checkSuiteContext, filename string) error {
 		}
 	}()
 
+	metrics.jobs.Add(1)
 	return nil
 }
 
@@ -738,4 +760,59 @@ func forwardedHeaderMiddleware(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+type contextKey string
+
+const metricsKey contextKey = "metrics"
+
+func metricsFromContext(ctx context.Context) *metrics {
+	return ctx.Value(metricsKey).(*metrics)
+}
+
+type metrics struct {
+	checkSuites   openmetrics.Counter
+	jobs          openmetrics.Counter
+	jobsMonitored openmetrics.Gauge
+}
+
+func setupMetrics(addr string) (*metrics, func(http.Handler) http.Handler) {
+	reg := openmetrics.NewRegistry()
+
+	if err := omruntime.Register(reg); err != nil {
+		log.Fatalf("failed to register runtime metrics: %v", err)
+	}
+
+	middleware, err := omhttp.InstrumentServer(reg)
+	if err != nil {
+		log.Fatalf("failed to register HTTP metrics: %v", err)
+	}
+
+	if addr != "" {
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", omhttp.NewHandler(reg))
+
+		srv := &http.Server{Addr: addr, Handler: mux}
+		go func() {
+			if err := srv.ListenAndServe(); err != nil {
+				log.Fatalf("Failed to listen and serve metrics: %v", err)
+			}
+		}()
+		log.Printf("OpenMetrics HTTP server listening on %v", addr)
+	}
+
+	return &metrics{
+		checkSuites: reg.Counter(openmetrics.Desc{
+			Name: "hottub_check_suites",
+			Help: "Number of GitHub check suites started",
+		}).With(),
+		jobs: reg.Counter(openmetrics.Desc{
+			Name: "hottub_jobs",
+			Help: "Number of sr.ht jobs created",
+		}).With(),
+		jobsMonitored: reg.Gauge(openmetrics.Desc{
+			Name: "hottub_jobs_monitored",
+			Help: "Number of sr.ht jobs currently being monitored",
+		}).With(),
+	}, middleware
 }

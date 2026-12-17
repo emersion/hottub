@@ -5,6 +5,7 @@ go 1.26.0
 require (
 	git.sr.ht/~emersion/gqlclient v0.0.0-20250318184027-d4a003529bba
 	github.com/bradleyfalzon/ghinstallation/v2 v2.19.0
+	github.com/bsm/openmetrics v0.5.0
 	github.com/emersion/go-oauth2 v0.0.0-20250228145955-eaead4148315
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/google/go-github/v93 v93.0.0
